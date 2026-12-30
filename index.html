@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-tone="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#141822" id="meta-theme-color" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="format-detection" content="telephone=no" />
+
+  <!-- 微信与社交平台分享缩略图 -->
+  <meta property="og:title" content="2026" />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="assets/photos/p23.jpg" />
+  <title>2026</title>
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="tabletop" id="tabletop">
+    <!-- 四季实景电影感背景层（双层柔焦无缝交叉溶解 + 拖拽微视差） -->
+    <div class="scene-backdrop" id="scene-backdrop" aria-hidden="true">
+      <div class="scene-parallax" id="scene-parallax">
+        <img class="scene-layer is-visible" id="scene-a" alt="" decoding="async" />
+        <img class="scene-layer" id="scene-b" alt="" decoding="async" />
+      </div>
+      <div class="scene-scrim"></div>
+      <div class="scene-grain"></div>
+    </div>
+
+    <!-- 新年收尾：香槟金垂柳烟花光学 Canvas 层 -->
+    <canvas class="finale-canvas" id="finale-canvas" aria-hidden="true"></canvas>
+
+    <!-- 右上角极简旋转黑胶开关 -->
+    <button
+      type="button"
+      class="vinyl-btn"
+      id="vinyl-btn"
+      aria-label="音乐开关"
+      aria-pressed="false"
+    >
+      <span class="vinyl-disc" aria-hidden="true">
+        <span class="vinyl-grooves"></span>
+        <span class="vinyl-sheen"></span>
+        <span class="vinyl-label">
+          <span class="vinyl-spindle"></span>
+        </span>
+      </span>
+      <svg class="vinyl-arm" viewBox="0 0 24 28" aria-hidden="true">
+        <circle cx="18" cy="4" r="2.3" fill="currentColor" />
+        <path d="M18 4 L15.6 16.2 L11.8 21" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" fill="none" />
+        <rect x="9.9" y="19.9" width="2.9" height="3.9" rx="0.7" transform="rotate(34 11.3 21.8)" fill="currentColor" />
+      </svg>
+    </button>
+
+    <!-- 实体叠放照片堆舞台 -->
+    <div class="deck-stage" id="deck-stage"></div>
+
+    <!-- 电影片尾式克制新年快乐收尾层（全部照片翻完后轻柔浮现） -->
+    <section class="finale-stage" id="finale-stage" aria-hidden="true">
+      <div class="finale-card">
+        <div class="finale-year">2027</div>
+        <div class="finale-hairline" aria-hidden="true"></div>
+        <h1 class="finale-greeting">新年快乐</h1>
+      </div>
+
+      <!-- 极简重播圆标（无冗余文字，轻触即可从第一张重温） -->
+      <button type="button" class="finale-replay" id="finale-replay" aria-label="重新浏览">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+          <path d="M4.2 10A5.8 5.8 0 1 0 6 5.8L4.2 7.4" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M4.2 3.8V7.4H7.8" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </section>
+
+    <!-- 仅电脑鼠标大屏端可见的微弱左右翻页箭头 -->
+    <button type="button" class="nav-arrow nav-prev" id="nav-prev" aria-label="上一张">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+        <path d="M12.5 4.5L7 10L12.5 15.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+    <button type="button" class="nav-arrow nav-next" id="nav-next" aria-label="下一张">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+        <path d="M7.5 4.5L13 10L7.5 15.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+  </main>
+
+  <!-- 零外部依赖，兼容国内任意网络、微信内置浏览器与直接本地打开 -->
+  <script src="photos.js"></script>
+  <script src="audio.js"></script>
+  <script src="fireworks.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
