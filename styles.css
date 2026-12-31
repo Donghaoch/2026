@@ -299,15 +299,36 @@ html[data-tone="light"] .scene-scrim {
   transition: box-shadow 0.35s ease;
 }
 
-/* 0ms 内联微缩模糊预览承托，精确保持原图比例、零布局跳变 */
+/* 0ms 内联微缩预览承托（柔暗克制，不出现刺眼马赛克，且精确锁定原图比例零跳变） */
 .print-photo-wrap {
   position: relative;
   overflow: hidden;
   display: block;
   line-height: 0;
-  background-color: #141416;
+  background-color: #16171c;
   background-size: cover;
   background-position: center;
+}
+
+.print-shell:not(.is-loaded) .print-photo-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    rgba(16, 17, 22, 0.34) 20%,
+    rgba(255, 250, 240, 0.12) 50%,
+    rgba(16, 17, 22, 0.34) 80%
+  );
+  background-size: 220% 100%;
+  animation: loadVeil 1.6s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 2;
+}
+
+@keyframes loadVeil {
+  0%   { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
 }
 
 .print-img {

@@ -149,82 +149,92 @@
   });
 
   // ============================================================
-  // 1. 5 套独立常驻四季实景图层（0ms 微缩模糊秒现 + 首屏零抢占 + 零延迟切换）
+  // 1. 5 套独立常驻四季实景图层（0ms 微缩秒现 + 8s 超时看门狗自动重试，无 decode 死锁）
   // ============================================================
   var TRANSPARENT_PX = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   var sceneLayerMap = {};
   var sceneStateMap = {};
+  var sceneInflight = {};
   var activeSeasonId = null;
   var seasonsPrefetched = false;
 
-  function ensureSeasonLoaded(id) {
-    if (!id || sceneStateMap[id] === 'loading' || sceneStateMap[id] === 'loaded') return;
+  function ensureSeasonLoaded(id, onDone) {
+    if (!id) { if (onDone) onDone(); return; }
+    if (sceneStateMap[id] === 'loaded') { if (onDone) onDone(); return; }
+    if (sceneStateMap[id] === 'loading') return;
     var sObj = seasonMap[id];
     var im = sceneLayerMap[id];
-    if (!sObj || !im) return;
-    sceneStateMap[id] = 'loading';
+    if (!sObj || !im) { if (onDone) onDone(); return; }
 
+    sceneStateMap[id] = 'loading';
+    var retries = (sceneInflight[id] && sceneInflight[id].retries) || 0;
+    var url = retries > 0 ? (sObj.bg + '?r=' + retries) : sObj.bg;
+    var settled = false;
     var loader = new Image();
-    loader.decoding = 'async';
+    var timer = setTimeout(function () {
+      if (settled) return;
+      settled = true;
+      loader.onload = loader.onerror = null;
+      loader.src = '';
+      sceneStateMap[id] = 'idle';
+      var nextRetry = retries + 1;
+      sceneInflight[id] = { retries: nextRetry };
+      if (nextRetry <= 6) {
+        setTimeout(function () { ensureSeasonLoaded(id, onDone); }, Math.min(2500, 700 * nextRetry));
+      } else if (onDone) {
+        onDone();
+      }
+    }, 8000);
+
+    sceneInflight[id] = { loader: loader, timer: timer, retries: retries };
+
     loader.onload = function () {
-      var done = function () {
-        im.src = sObj.bg;
-        sceneStateMap[id] = 'loaded';
-      };
-      if (loader.decode) loader.decode().then(done, done);
-      else done();
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      delete sceneInflight[id];
+      im.src = url;
+      sceneStateMap[id] = 'loaded';
+      if (onDone) onDone();
     };
     loader.onerror = function () {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       sceneStateMap[id] = 'idle';
+      var nextRetry = retries + 1;
+      sceneInflight[id] = { retries: nextRetry };
+      if (nextRetry <= 6) {
+        setTimeout(function () { ensureSeasonLoaded(id, onDone); }, Math.min(2500, 800 * nextRetry));
+      } else if (onDone) {
+        onDone();
+      }
     };
-    loader.src = sObj.bg;
+    loader.src = url;
   }
 
   function preloadRemainingSeasons() {
     if (seasonsPrefetched) return;
     seasonsPrefetched = true;
-    // 按时间线出现顺序加载其余 4 套极轻 WebP 背景（共仅 ~172KB）
     var order = ['spring', 'summer', 'autumn', 'nye', 'winter'];
     var idx = 0;
-    function next() {
+    function step() {
       while (idx < order.length && (sceneStateMap[order[idx]] === 'loaded' || sceneStateMap[order[idx]] === 'loading')) {
         idx++;
       }
       if (idx >= order.length) return;
       var id = order[idx++];
-      var sObj = seasonMap[id];
-      var im = sceneLayerMap[id];
-      if (!sObj || !im) {
-        next();
-        return;
-      }
-      sceneStateMap[id] = 'loading';
-      var loader = new Image();
-      loader.decoding = 'async';
-      loader.onload = function () {
-        var finish = function () {
-          im.src = sObj.bg;
-          sceneStateMap[id] = 'loaded';
-          next();
-        };
-        if (loader.decode) loader.decode().then(finish, finish);
-        else finish();
-      };
-      loader.onerror = function () {
-        sceneStateMap[id] = 'idle';
-        next();
-      };
-      loader.src = sObj.bg;
+      ensureSeasonLoaded(id, step);
     }
-    // 2 路并发快速拉完 4 张背景
-    next();
-    next();
+    step();
+    step();
   }
 
   function buildSeasonLayers() {
     sceneParallax.innerHTML = '';
     var firstId = (items[0].season || seasons[0]).id;
 
+    // 所有 5 个背景层首帧先用 0ms 内联微缩图 + 透明像素占位，绝不阻塞微信顶部进度条 window.onload
     for (var i = 0; i < seasons.length; i++) {
       var sObj = seasons[i];
       var im = document.createElement('img');
@@ -234,15 +244,8 @@
       if (sObj.lqip) {
         im.style.backgroundImage = 'url("' + sObj.lqip + '")';
       }
-      if (sObj.id === firstId) {
-        im.setAttribute('fetchpriority', 'high');
-        im.src = sObj.bg;
-        sceneStateMap[sObj.id] = 'loaded';
-      } else {
-        // 首屏期间先用 0ms 内联微缩预览占位，不与第一张照片争抢带宽
-        im.src = TRANSPARENT_PX;
-        sceneStateMap[sObj.id] = 'idle';
-      }
+      im.src = TRANSPARENT_PX;
+      sceneStateMap[sObj.id] = 'idle';
       sceneParallax.appendChild(im);
       sceneLayerMap[sObj.id] = im;
     }
@@ -258,7 +261,9 @@
       metaThemeColor.setAttribute('content', seasonObj.themeColor);
     }
 
-    ensureSeasonLoaded(targetId);
+    if (networkStarted) {
+      ensureSeasonLoaded(targetId);
+    }
 
     if (activeSeasonId === targetId) return;
     activeSeasonId = targetId;
@@ -271,130 +276,242 @@
   }
 
   // ============================================================
-  // 2. 构建相片堆 DOM + 分阶段 HTTP/2 并发预加载 + 后台离屏解码
+  // 2. 抗丢包零死锁图片引擎：
+  //    - 活跃视窗直接走原生 DOM <img> + 6s 看门狗无限自愈重试（杜绝 iOS 微信永远停在模糊态）
+  //    - 远离视窗自动释放显存位图（手机内存恒定低位，翻到第 36 张绝不爆显存）
+  //    - 后台 fetch() 纯字节预热磁盘缓存（不解码占位图内存，翻到哪张都秒出）
   // ============================================================
   var itemEls = [];
   var imgEntries = [];
-  var activeLoads = 0;
-  var loadedPhotosCount = 0;
+  var networkStarted = false;
   var firstPhotoReady = false;
-  var MAX_CONCURRENT_LOADS = 4;
+  var loadedPhotosCount = 0;
+  var prefetchedMap = {};
+  var prefetchingMap = {};
+  var activePrefetches = 0;
+  var MAX_BYTE_PREFETCH = 3;
 
   function makeRatioSvg(w, h) {
     return "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='" + w + "' height='" + h + "' viewBox='0 0 " + w + " " + h + "'/%3E";
+  }
+
+  function clearEntryTimers(entry) {
+    if (entry.watchdog) {
+      clearTimeout(entry.watchdog);
+      entry.watchdog = null;
+    }
+    if (entry.retryTimer) {
+      clearTimeout(entry.retryTimer);
+      entry.retryTimer = null;
+    }
+  }
+
+  function isInActiveWindow(idx) {
+    return idx >= currentIndex - 1 && idx <= currentIndex + STACK_SLOTS.length;
   }
 
   function markFirstPhotoReady() {
     if (firstPhotoReady) return;
     firstPhotoReady = true;
     preloadRemainingSeasons();
-    pumpPreloadQueue();
+    syncActivePhotos();
+    pumpBytePrefetch();
   }
 
-  function requestLoad(idx) {
-    if (idx < 0 || idx >= items.length) return;
+  // 直接驱动活跃 DOM <img> 加载（浏览器最高优先级，绝不被后台队列阻塞、不被 GC 回收）
+  function loadActivePhoto(idx, forceRetry) {
+    if (!networkStarted || idx < 0 || idx >= items.length) return;
     var entry = imgEntries[idx];
-    if (!entry || entry.state !== 'idle') return;
-    entry.state = 'loading';
-    activeLoads++;
+    if (!entry) return;
 
-    var src = items[idx].src;
-    if (entry.retries > 0) {
-      src += (src.indexOf('?') === -1 ? '?' : '&') + 'r=' + entry.retries;
-    }
-
-    // 独立 Image 对象在后台可靠预加载，不受 display:none 暂停影响，并用 decode() 避开主线程卡顿
-    var loader = new Image();
-    loader.decoding = 'async';
-    if (idx === 0) {
-      try { loader.fetchPriority = 'high'; } catch (e) {}
-    }
-
-    loader.onload = function () {
-      var finish = function () {
-        var ratio = loader.naturalWidth / Math.max(1, loader.naturalHeight);
-        if (ratio > 1.08) {
-          entry.shell.classList.add('is-landscape');
-        } else if (ratio < 0.66) {
-          entry.shell.classList.add('is-tall');
-        }
-        entry.img.src = src;
+    if (!forceRetry) {
+      if (entry.domLoaded && entry.img.dataset.realSrc === '1' && entry.img.complete && entry.img.naturalWidth > 0) {
         entry.shell.classList.add('is-loaded');
-        if (entry.state === 'loading') activeLoads = Math.max(0, activeLoads - 1);
-        entry.state = 'loaded';
-        loadedPhotosCount++;
-        if (idx === 0) markFirstPhotoReady();
-        if (loadedPhotosCount >= 3) warmAudioOnce();
-        pumpPreloadQueue();
-      };
-      if (loader.decode) loader.decode().then(finish, finish);
-      else finish();
-    };
-
-    loader.onerror = function () {
-      if (entry.state === 'loading') activeLoads = Math.max(0, activeLoads - 1);
-      if (entry.retries < 3) {
-        entry.retries++;
-        entry.state = 'idle';
-        setTimeout(pumpPreloadQueue, 700 * entry.retries);
-      } else {
-        entry.state = 'failed';
-        entry.img.addEventListener('load', function () {
-          entry.shell.classList.add('is-loaded');
-        }, { once: true });
-        entry.img.src = items[idx].src;
-        if (idx === 0) markFirstPhotoReady();
-        pumpPreloadQueue();
+        return;
       }
-    };
-    loader.src = src;
+      if (entry.domLoading) return;
+    }
+
+    clearEntryTimers(entry);
+    entry.domLoading = true;
+    entry.domLoaded = false;
+
+    var baseSrc = items[idx].src;
+    var useRetry = forceRetry || entry.retries > 0;
+    var reqSrc = useRetry ? (baseSrc + '?r=' + Math.max(1, entry.retries)) : baseSrc;
+
+    var isCurrent = idx === currentIndex;
+    try {
+      entry.img.fetchPriority = isCurrent ? 'high' : 'auto';
+    } catch (e) {}
+
+    entry.img.dataset.realSrc = '1';
+    entry.img.src = reqSrc;
+
+    // 已经命中本地磁盘/内存缓存时瞬间完成
+    if (entry.img.complete && entry.img.naturalWidth > 0) {
+      onActivePhotoLoaded(idx);
+      return;
+    }
+
+    // 超时看门狗：国内连海外偶发 TCP 卡死时主动断开重连，绝不永久停在模糊占位
+    var timeoutMs = isCurrent ? 6000 : 10000;
+    entry.watchdog = setTimeout(function () {
+      if (entry.domLoaded || !entry.domLoading) return;
+      entry.domLoading = false;
+      if (!isInActiveWindow(idx) && !exitingSet[idx]) return;
+      entry.retries++;
+      if (isCurrent || entry.retries <= 6) {
+        // 先清空触发中止旧连接，下一帧重新拉取
+        entry.img.dataset.realSrc = '0';
+        entry.img.src = entry.placeholderSrc;
+        entry.retryTimer = setTimeout(function () {
+          if (isInActiveWindow(idx)) loadActivePhoto(idx, true);
+        }, isCurrent ? 250 : Math.min(2000, 500 * entry.retries));
+      }
+    }, timeoutMs);
   }
 
-  function pumpPreloadQueue() {
-    // 阶段 0：第一张照片就绪前仅全力拉取当前首图，零带宽分流
-    var limit = firstPhotoReady ? MAX_CONCURRENT_LOADS : 1;
+  function onActivePhotoLoaded(idx) {
+    var entry = imgEntries[idx];
+    if (!entry || entry.img.dataset.realSrc !== '1') return;
+    if (entry.img.naturalWidth <= 0) return;
 
-    while (activeLoads < limit) {
-      var nextTarget = -1;
-      var priorityList = firstPhotoReady
-        ? [
-            currentIndex,
-            currentIndex + 1,
-            currentIndex + 2,
-            currentIndex + 3,
-            currentIndex + 4,
-            currentIndex + 5,
-            currentIndex - 1
-          ]
-        : [currentIndex];
+    clearEntryTimers(entry);
+    entry.domLoading = false;
+    entry.domLoaded = true;
+    entry.retries = 0;
+    prefetchedMap[idx] = true;
 
-      for (var p = 0; p < priorityList.length; p++) {
-        var idx = priorityList[p];
-        if (idx >= 0 && idx < items.length && imgEntries[idx].state === 'idle') {
-          nextTarget = idx;
+    var ratio = entry.img.naturalWidth / Math.max(1, entry.img.naturalHeight);
+    if (ratio > 1.08) entry.shell.classList.add('is-landscape');
+    else if (ratio < 0.66) entry.shell.classList.add('is-tall');
+    entry.shell.classList.add('is-loaded');
+
+    if (!entry.counted) {
+      entry.counted = true;
+      loadedPhotosCount++;
+    }
+    if (idx === 0) markFirstPhotoReady();
+    if (loadedPhotosCount >= 3) warmAudioOnce();
+    if (firstPhotoReady) pumpBytePrefetch();
+  }
+
+  function onActivePhotoError(idx) {
+    var entry = imgEntries[idx];
+    if (!entry || entry.img.dataset.realSrc !== '1') return;
+    clearEntryTimers(entry);
+    entry.domLoading = false;
+    entry.domLoaded = false;
+
+    if (!isInActiveWindow(idx)) return;
+    entry.retries++;
+    var isCurrent = idx === currentIndex;
+    if (isCurrent || entry.retries <= 6) {
+      var delay = isCurrent ? Math.min(2500, 550 * entry.retries) : Math.min(3500, 900 * entry.retries);
+      entry.retryTimer = setTimeout(function () {
+        if (isInActiveWindow(idx)) loadActivePhoto(idx, true);
+      }, delay);
+    }
+  }
+
+  // 远离当前视窗时回收解码位图，保持手机内存恒定在 6–7 张以内，绝不触发 iOS 显存限流
+  function recycleFarPhoto(idx) {
+    var entry = imgEntries[idx];
+    if (!entry || exitingSet[idx]) return;
+    if (entry.img.dataset.realSrc !== '1' && !entry.domLoading) return;
+    clearEntryTimers(entry);
+    entry.domLoading = false;
+    entry.domLoaded = false;
+    entry.img.dataset.realSrc = '0';
+    entry.shell.classList.remove('is-loaded');
+    entry.img.src = entry.placeholderSrc;
+  }
+
+  function syncActivePhotos() {
+    if (!networkStarted) return;
+
+    // 阶段 0：首图就绪前只全力加载当前首张，零分流
+    if (!firstPhotoReady && currentIndex === 0) {
+      loadActivePhoto(0, false);
+      return;
+    }
+
+    // 当前页永远最优先、无条件立即加载
+    if (currentIndex < items.length) {
+      loadActivePhoto(currentIndex, false);
+    }
+    // 接着加载紧邻可见堆叠与上一张
+    var near = [currentIndex + 1, currentIndex + 2, currentIndex + 3, currentIndex + 4, currentIndex - 1];
+    for (var n = 0; n < near.length; n++) {
+      var idx = near[n];
+      if (idx >= 0 && idx < items.length) {
+        loadActivePhoto(idx, false);
+      }
+    }
+    // 回收远离当前视窗的已解码位图
+    for (var i = 0; i < items.length; i++) {
+      if (i < currentIndex - 2 || i > currentIndex + STACK_SLOTS.length + 1) {
+        recycleFarPhoto(i);
+      }
+    }
+  }
+
+  // 后台纯字节预热：用 fetch() 把压缩态 ~50KB WebP 写入磁盘/SW 缓存，不占用 GPU 解码内存
+  function prefetchBytes(idx) {
+    if (idx < 0 || idx >= items.length || prefetchedMap[idx] || prefetchingMap[idx]) return;
+    if (typeof window.fetch !== 'function') return;
+
+    prefetchingMap[idx] = true;
+    activePrefetches++;
+
+    var controller = typeof window.AbortController === 'function' ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (controller) {
+        try { controller.abort(); } catch (e) {}
+      }
+    }, 10000);
+
+    var opts = { credentials: 'same-origin' };
+    if (controller) opts.signal = controller.signal;
+
+    fetch(items[idx].src, opts)
+      .then(function (res) {
+        if (res && res.ok) {
+          return res.arrayBuffer().then(function () {
+            prefetchedMap[idx] = true;
+          });
+        }
+      })
+      .catch(function () {})
+      .then(function () {
+        clearTimeout(timer);
+        delete prefetchingMap[idx];
+        activePrefetches = Math.max(0, activePrefetches - 1);
+        pumpBytePrefetch();
+      });
+  }
+
+  function pumpBytePrefetch() {
+    if (!networkStarted || !firstPhotoReady) return;
+    while (activePrefetches < MAX_BYTE_PREFETCH) {
+      var target = -1;
+      for (var j = currentIndex + 1; j < items.length; j++) {
+        if (!prefetchedMap[j] && !prefetchingMap[j]) {
+          target = j;
           break;
         }
       }
-
-      if (firstPhotoReady && nextTarget === -1) {
-        for (var j = currentIndex; j < items.length; j++) {
-          if (imgEntries[j].state === 'idle') {
-            nextTarget = j;
-            break;
-          }
-        }
-      }
-      if (firstPhotoReady && nextTarget === -1) {
+      if (target === -1) {
         for (var k = 0; k < currentIndex; k++) {
-          if (imgEntries[k].state === 'idle') {
-            nextTarget = k;
+          if (!prefetchedMap[k] && !prefetchingMap[k]) {
+            target = k;
             break;
           }
         }
       }
-
-      if (nextTarget === -1) break;
-      requestLoad(nextTarget);
+      if (target === -1) break;
+      prefetchBytes(target);
     }
   }
 
@@ -448,7 +565,9 @@
         img.alt = '';
         img.draggable = false;
         img.decoding = 'async';
+        img.dataset.realSrc = '0';
 
+        var placeholderSrc = TRANSPARENT_PX;
         if (item.w && item.h) {
           var initRatio = item.w / Math.max(1, item.h);
           if (initRatio > 1.08) shell.classList.add('is-landscape');
@@ -456,15 +575,28 @@
           img.width = item.w;
           img.height = item.h;
           img.style.aspectRatio = item.w + ' / ' + item.h;
-          img.src = makeRatioSvg(item.w, item.h);
+          placeholderSrc = makeRatioSvg(item.w, item.h);
+          img.src = placeholderSrc;
         }
 
         var entry = {
           img: img,
           shell: shell,
-          state: 'idle',
-          retries: 0
+          placeholderSrc: placeholderSrc,
+          domLoading: false,
+          domLoaded: false,
+          counted: false,
+          retries: 0,
+          watchdog: null,
+          retryTimer: null
         };
+
+        img.addEventListener('load', function () {
+          onActivePhotoLoaded(idx);
+        });
+        img.addEventListener('error', function () {
+          onActivePhotoError(idx);
+        });
 
         wrap.appendChild(img);
 
@@ -557,7 +689,8 @@
     resetParallax();
     applySeasonBackdrop(currentIndex);
     syncFinaleState();
-    pumpPreloadQueue();
+    syncActivePhotos();
+    pumpBytePrefetch();
   }
 
   function flingNext(vx, vy) {
@@ -587,6 +720,9 @@
       if (oldIdx < currentIndex) {
         outgoingEl.classList.remove('is-mounted');
         outgoingEl.style.zIndex = '1';
+        if (oldIdx < currentIndex - 2) {
+          recycleFarPhoto(oldIdx);
+        }
       }
     }, 480);
   }
@@ -841,21 +977,57 @@
     });
   }
 
-  // 启动：挂载 5 套四季背景 + 构建视窗化相片堆 + 开启分阶段极速预加载
+  // 启动：0ms 立即挂载首帧内联占位与结构，让微信顶部进度条在 window.onload 瞬间走完
   buildSeasonLayers();
   buildDeck();
   layoutStack(-1);
 
-  // 弱网兜底定时器：确保即便首图很慢，后续背景与音频也不会停摆
-  setTimeout(markFirstPhotoReady, 1100);
-  setTimeout(warmAudioOnce, 2200);
+  function startNetworkPipeline() {
+    if (networkStarted) return;
+    networkStarted = true;
+    var firstSeasonId = (items[0].season || seasons[0]).id;
+    ensureSeasonLoaded(firstSeasonId);
+    syncActivePhotos();
+    // 弱网兜底定时器：确保即便首图较慢，后续背景与音频也不会停摆
+    setTimeout(markFirstPhotoReady, 1000);
+    setTimeout(warmAudioOnce, 2200);
+  }
+
+  // 在 window.onload 完成后的下一帧启动图片网络拉取，避免任何外链图片拖慢微信加载进度条
+  if (document.readyState === 'complete') {
+    setTimeout(startNetworkPipeline, 0);
+  } else {
+    window.addEventListener('load', function () {
+      setTimeout(startNetworkPipeline, 0);
+    }, { once: true });
+    // 极端兜底：防止某些 WebView 延迟触发 load
+    setTimeout(startNetworkPipeline, 250);
+  }
+
+  // 网络恢复或微信切回前台时，自动唤醒尚未清晰显示的当前相片与季节背景
+  function healVisibleSlide() {
+    if (!networkStarted) return;
+    ensureSeasonLoaded(activeSeasonId);
+    if (currentIndex < items.length) {
+      var cur = imgEntries[currentIndex];
+      if (cur && !cur.domLoaded) {
+        loadActivePhoto(currentIndex, true);
+      }
+    }
+    syncActivePhotos();
+    pumpBytePrefetch();
+  }
+  window.addEventListener('online', healVisibleSlide);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) healVisibleSlide();
+  });
 
   // 二次打开 0ms 秒开：首屏稳定后再静默注册 Service Worker 离线缓存
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', function () {
       setTimeout(function () {
         navigator.serviceWorker.register('./sw.js').catch(function () {});
-      }, 1600);
+      }, 1800);
     });
   }
 })();

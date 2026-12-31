@@ -1,6 +1,6 @@
-const CACHE_NAME = 'gallery-2026-v3';
+const CACHE_NAME = 'gallery-2026-v4';
 
-self.addEventListener('install', (event) => {
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
@@ -19,25 +19,37 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // 音视频 Range 请求直接放行，避免 Cache API 处理 206 Partial Content 报错
+  // 音视频 Range 请求直接放行，避免 Cache API 处理 206 报错
   if (req.headers.has('range') || url.pathname.endsWith('.m4a')) {
     return;
   }
 
-  // WebP 照片与四季背景：Cache-First（二次打开与回翻 0ms 瞬开）
+  // WebP 照片与四季背景：正常走 Cache-First；带 ?r= 重试参数时强制穿透网络并覆盖干净缓存
   if (url.pathname.endsWith('.webp')) {
+    const cleanKey = new Request(url.origin + url.pathname);
+    const isRetry = url.searchParams.has('r');
+
     event.respondWith(
-      caches.open(CACHE_NAME).then((cache) =>
-        cache.match(req).then((hit) => {
+      caches.open(CACHE_NAME).then((cache) => {
+        if (isRetry) {
+          return fetch(req).then((res) => {
+            if (res && res.status === 200) {
+              cache.put(cleanKey, res.clone());
+            }
+            return res;
+          }).catch(() => cache.match(cleanKey));
+        }
+
+        return cache.match(cleanKey).then((hit) => {
           if (hit) return hit;
           return fetch(req).then((res) => {
             if (res && res.status === 200) {
-              cache.put(req, res.clone());
+              cache.put(cleanKey, res.clone());
             }
             return res;
           });
-        })
-      )
+        });
+      })
     );
     return;
   }
