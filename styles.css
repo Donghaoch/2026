@@ -90,6 +90,8 @@ button {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  background-size: cover;
+  background-position: center;
   opacity: 0;
   transform: translate3d(0, 0, 0);
   transition: opacity 0.65s ease;
@@ -297,19 +299,15 @@ html[data-tone="light"] .scene-scrim {
   transition: box-shadow 0.35s ease;
 }
 
-/* 图片尚未解码完成时的轻盈呼吸占位态，绝不空白消失 */
-.print-shell:not(.is-loaded) .print-photo-wrap {
-  min-width: 240px;
-  min-height: 300px;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03));
-}
-
+/* 0ms 内联微缩模糊预览承托，精确保持原图比例、零布局跳变 */
 .print-photo-wrap {
   position: relative;
   overflow: hidden;
   display: block;
   line-height: 0;
-  background: #141416;
+  background-color: #141416;
+  background-size: cover;
+  background-position: center;
 }
 
 .print-img {
@@ -321,7 +319,7 @@ html[data-tone="light"] .scene-scrim {
   object-fit: contain;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.28s ease;
+  transition: opacity 0.24s ease;
 }
 
 .print-shell.is-loaded .print-img {

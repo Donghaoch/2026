@@ -264,24 +264,35 @@
       this.schedulerTimer = setTimeout(() => this.scheduleNextStep(), stepSec * 1000);
     }
 
-    ensureCustomAudio() {
-      if (this.audioEl || !this.config.src) return;
-      this.audioEl = new Audio();
-      this.audioEl.src = this.config.src;
-      this.audioEl.loop = true;
-      // 仅预读音频元数据，避免首屏 1.4MB 音频抢占前几张照片和四季背景的网络带宽
-      this.audioEl.preload = 'metadata';
-      this.audioEl.setAttribute('playsinline', '');
-      this.audioEl.setAttribute('webkit-playsinline', '');
-      this.audioEl.addEventListener('error', () => {
-        // 仅在文件本身无法加载/解码时才降级到内置钢琴曲，不因浏览器自动播放限制误判
-        this.customBroken = true;
-      });
-      this.hasSeekedStart = false;
+    ensureCustomAudio(attachSrc) {
+      if (!this.config.src) return;
+      if (!this.audioEl) {
+        this.audioEl = new Audio();
+        this.audioEl.loop = true;
+        this.audioEl.preload = 'metadata';
+        this.audioEl.setAttribute('playsinline', '');
+        this.audioEl.setAttribute('webkit-playsinline', '');
+        this.audioEl.addEventListener('error', () => {
+          // 仅在文件本身无法加载/解码时才降级到内置钢琴曲，不因浏览器自动播放限制误判
+          if (this.audioSrcAttached) {
+            this.customBroken = true;
+          }
+        });
+        this.hasSeekedStart = false;
+        this.audioSrcAttached = false;
+      }
+      if (attachSrc !== false && !this.audioSrcAttached) {
+        this.audioSrcAttached = true;
+        this.audioEl.src = this.config.src;
+      }
+    }
+
+    warmCustomAudio() {
+      this.ensureCustomAudio(true);
     }
 
     async playCustomAudio() {
-      this.ensureCustomAudio();
+      this.ensureCustomAudio(true);
       if (!this.audioEl || this.customBroken) {
         this.mode = 'ambient';
         await this.playAmbient();
