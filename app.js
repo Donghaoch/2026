@@ -1,9 +1,10 @@
 /**
  * ============================================================
  *  四季实景 + 实体叠放相片画廊 + 电影感新年收尾引擎 (app.js)
- *  - 非循环：翻到最后几张时底层相片堆自然变薄
- *  - 全部翻完后平滑溶入跨年夜空、绽放香槟金垂柳烟花与「2027 · 新年快乐」
- *  - 支持轻触夜空随手点亮烟花、右滑/左键返回最后一张、轻点底标重温
+ *  极速流畅重构版：
+ *  - 5 套四季/跨年实景各自独立常驻图层，切页瞬间精准响应、零竞态延迟
+ *  - 视窗化图层管理（仅渲染当前叠放的 4 张 + 正在飞出项），彻底杜绝手机显存卡死
+ *  - 优先级后台顺序预加载队列 + 3 次弱网自动重试，确保 36 张一路丝滑不断档
  * ============================================================
  */
 
@@ -38,12 +39,12 @@
     { style: 'glossy-tape',    angle:  2.1, restX:  3, restY: -3 }
   ];
 
-  // 叠放层级几何：底层露出后续未翻看的最多 3 张相片
+  // 叠放层级几何：仅保留最顶层 + 底下 3 张可见
   var STACK_SLOTS = [
-    { x:   0, y:   0, scale: 1.00, extraRot:  0.0, opacity: 1.00, brightness: 1.00, z: 30 },
-    { x:  12, y:  11, scale: 0.94, extraRot:  3.4, opacity: 0.95, brightness: 0.92, z: 22 },
-    { x: -13, y:  18, scale: 0.89, extraRot: -4.1, opacity: 0.86, brightness: 0.84, z: 16 },
-    { x:   8, y:  25, scale: 0.84, extraRot:  4.8, opacity: 0.70, brightness: 0.76, z: 10 }
+    { x:   0, y:   0, scale: 1.00, extraRot:  0.0, opacity: 1.00, z: 30 },
+    { x:  12, y:  11, scale: 0.94, extraRot:  3.4, opacity: 0.96, z: 22 },
+    { x: -13, y:  18, scale: 0.89, extraRot: -4.1, opacity: 0.88, z: 16 },
+    { x:   8, y:  25, scale: 0.84, extraRot:  4.8, opacity: 0.72, z: 10 }
   ];
 
   function resolveSeasonForIndex(idx, total, explicitSeason) {
@@ -74,12 +75,10 @@
     };
   });
 
-  var FINALE_INDEX = items.length; // 非循环：翻完最后一张进入新年快乐收尾页
+  var FINALE_INDEX = items.length;
 
   var tabletop = document.getElementById('tabletop');
   var sceneParallax = document.getElementById('scene-parallax');
-  var sceneA = document.getElementById('scene-a');
-  var sceneB = document.getElementById('scene-b');
   var deckStage = document.getElementById('deck-stage');
   var vinylBtn = document.getElementById('vinyl-btn');
   var navPrev = document.getElementById('nav-prev');
@@ -90,10 +89,10 @@
   var finaleReplay = document.getElementById('finale-replay');
 
   var currentIndex = 0;
-  var activeSceneSlot = 'a';
   var wheelLockUntil = 0;
   var userToggledBgm = false;
   var exitingTimers = {};
+  var exitingSet = {};
 
   var fireworks = new window.FinaleFireworks(finaleCanvas);
 
@@ -141,73 +140,144 @@
   });
 
   // ============================================================
-  // 1. 四季实景背景预加载与无缝交叉溶解
+  // 1. 5 套独立常驻四季实景图层（确定性 0 延迟切换，杜绝竞态与错季）
   // ============================================================
-  var preloadedScenes = {};
-  function preloadSeasonBg(url) {
-    if (!url || preloadedScenes[url]) return;
-    preloadedScenes[url] = true;
-    var im = new Image();
-    im.src = url;
+  var sceneLayerMap = {};
+  var activeSeasonId = null;
+
+  function buildSeasonLayers() {
+    sceneParallax.innerHTML = '';
+    var firstId = (items[0].season || seasons[0]).id;
+
+    // 按出现先后顺序挂载：首屏季节立刻高优先级加载，其余 4 套在后台安静就绪（共仅 385KB）
+    for (var i = 0; i < seasons.length; i++) {
+      var sObj = seasons[i];
+      var im = document.createElement('img');
+      im.className = 'scene-layer' + (sObj.id === firstId ? ' is-visible' : '');
+      im.alt = '';
+      im.decoding = 'async';
+      if (sObj.id === firstId) {
+        im.setAttribute('fetchpriority', 'high');
+      }
+      im.src = sObj.bg;
+      sceneParallax.appendChild(im);
+      sceneLayerMap[sObj.id] = im;
+    }
+    activeSeasonId = firstId;
   }
 
   function applySeasonBackdrop(idx) {
     var seasonObj = idx >= FINALE_INDEX ? nyeSeason : (items[idx].season || seasons[0]);
+    var targetId = seasonObj.id;
     var tone = seasonObj.tone === 'light' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-tone', tone);
     if (metaThemeColor && seasonObj.themeColor) {
       metaThemeColor.setAttribute('content', seasonObj.themeColor);
     }
 
-    // 预加载下一张对应季节背景（翻到倒数几张时提前预热跨年夜空背景）
-    if (idx + 1 < items.length) {
-      preloadSeasonBg(items[idx + 1].season.bg);
-    } else if (idx >= items.length - 3) {
-      preloadSeasonBg(nyeSeason.bg);
-    }
+    if (activeSeasonId === targetId) return;
+    activeSeasonId = targetId;
 
-    var targetBg = seasonObj.bg;
-    var outgoing = activeSceneSlot === 'a' ? sceneA : sceneB;
-    var incoming = activeSceneSlot === 'a' ? sceneB : sceneA;
-
-    if (outgoing.getAttribute('data-src') === targetBg) return;
-
-    function reveal() {
-      incoming.classList.add('is-visible');
-      outgoing.classList.remove('is-visible');
-      activeSceneSlot = activeSceneSlot === 'a' ? 'b' : 'a';
-    }
-
-    incoming.setAttribute('data-src', targetBg);
-    incoming.onload = reveal;
-    incoming.src = targetBg;
-    if (incoming.complete && incoming.naturalWidth > 0) {
-      reveal();
+    var keys = Object.keys(sceneLayerMap);
+    for (var k = 0; k < keys.length; k++) {
+      var id = keys[k];
+      sceneLayerMap[id].classList.toggle('is-visible', id === targetId);
     }
   }
 
   // ============================================================
-  // 2. 构建相片堆 DOM（含弱网渐进按需加载）
+  // 2. 构建相片堆 DOM + 智能优先级顺序预加载队列（带弱网 3 次自动重试）
   // ============================================================
   var itemEls = [];
-  var imgRefs = [];
+  var imgEntries = [];
+  var activeLoads = 0;
+  var MAX_CONCURRENT_LOADS = 2;
 
-  function hydratePhoto(idx) {
+  function requestLoad(idx) {
     if (idx < 0 || idx >= items.length) return;
-    var entry = imgRefs[idx];
-    if (!entry || entry.hydrated) return;
-    entry.hydrated = true;
-    entry.img.src = items[idx].src;
-    if (entry.img.complete && entry.img.naturalWidth > 0) {
-      entry.markLoaded();
+    var entry = imgEntries[idx];
+    if (!entry || entry.state !== 'idle') return;
+    entry.state = 'loading';
+    activeLoads++;
+
+    var src = items[idx].src;
+    if (entry.retries > 0) {
+      src += (src.indexOf('?') === -1 ? '?' : '&') + 'r=' + entry.retries;
     }
+
+    // 使用独立 Image 对象在后台可靠预加载（不受微信/Safari display:none 暂停影响）
+    var loader = new Image();
+    loader.decoding = 'async';
+    loader.onload = function () {
+      var ratio = loader.naturalWidth / Math.max(1, loader.naturalHeight);
+      if (ratio > 1.08) {
+        entry.shell.classList.add('is-landscape');
+      } else if (ratio < 0.66) {
+        entry.shell.classList.add('is-tall');
+      }
+      entry.img.src = src;
+      entry.shell.classList.add('is-loaded');
+      if (entry.state === 'loading') activeLoads = Math.max(0, activeLoads - 1);
+      entry.state = 'loaded';
+      pumpPreloadQueue();
+    };
+    loader.onerror = function () {
+      if (entry.state === 'loading') activeLoads = Math.max(0, activeLoads - 1);
+      if (entry.retries < 3) {
+        entry.retries++;
+        entry.state = 'idle';
+        setTimeout(pumpPreloadQueue, 800 * entry.retries);
+      } else {
+        // 兜底直接赋给 img，仍尝试浏览器自身加载
+        entry.img.src = items[idx].src;
+        entry.state = 'failed';
+        pumpPreloadQueue();
+      }
+    };
+    loader.src = src;
   }
 
-  function hydrateAround(centerIdx) {
-    var start = Math.max(0, centerIdx - 1);
-    var end = Math.min(items.length - 1, centerIdx + 4);
-    for (var k = start; k <= end; k++) {
-      hydratePhoto(k);
+  function pumpPreloadQueue() {
+    while (activeLoads < MAX_CONCURRENT_LOADS) {
+      // 1) 最高优先级：当前这张 + 紧接后面的 5 张 + 上一张
+      var nextTarget = -1;
+      var priorityList = [
+        currentIndex,
+        currentIndex + 1,
+        currentIndex + 2,
+        currentIndex + 3,
+        currentIndex + 4,
+        currentIndex + 5,
+        currentIndex - 1
+      ];
+      for (var p = 0; p < priorityList.length; p++) {
+        var idx = priorityList[p];
+        if (idx >= 0 && idx < items.length && imgEntries[idx].state === 'idle') {
+          nextTarget = idx;
+          break;
+        }
+      }
+
+      // 2) 其次：后台按时间顺序静默预载剩余所有照片，翻到后面一路秒出
+      if (nextTarget === -1) {
+        for (var j = currentIndex; j < items.length; j++) {
+          if (imgEntries[j].state === 'idle') {
+            nextTarget = j;
+            break;
+          }
+        }
+      }
+      if (nextTarget === -1) {
+        for (var k = 0; k < currentIndex; k++) {
+          if (imgEntries[k].state === 'idle') {
+            nextTarget = k;
+            break;
+          }
+        }
+      }
+
+      if (nextTarget === -1) break;
+      requestLoad(nextTarget);
     }
   }
 
@@ -236,7 +306,7 @@
   function buildDeck() {
     deckStage.innerHTML = '';
     itemEls = [];
-    imgRefs = [];
+    imgEntries = [];
 
     for (var i = 0; i < items.length; i++) {
       (function (idx) {
@@ -260,16 +330,38 @@
         img.decoding = idx === 0 ? 'sync' : 'async';
         if (idx === 0) img.setAttribute('fetchpriority', 'high');
 
-        function markLoaded() {
-          var ratio = img.naturalWidth / Math.max(1, img.naturalHeight);
-          if (ratio > 1.08) {
-            shell.classList.add('is-landscape');
-          } else if (ratio < 0.66) {
-            shell.classList.add('is-tall');
+        var entry = {
+          img: img,
+          shell: shell,
+          state: 'idle', // 'idle' | 'loading' | 'loaded'
+          retries: 0,
+          onLoad: function () {
+            if (entry.state === 'loaded') return;
+            if (entry.state === 'loading') activeLoads = Math.max(0, activeLoads - 1);
+            entry.state = 'loaded';
+            var ratio = img.naturalWidth / Math.max(1, img.naturalHeight);
+            if (ratio > 1.08) {
+              shell.classList.add('is-landscape');
+            } else if (ratio < 0.66) {
+              shell.classList.add('is-tall');
+            }
+            shell.classList.add('is-loaded');
+            pumpPreloadQueue();
           }
-          shell.classList.add('is-loaded');
-        }
-        img.addEventListener('load', markLoaded);
+        };
+
+        img.addEventListener('load', entry.onLoad);
+        img.addEventListener('error', function () {
+          if (entry.state === 'loading') activeLoads = Math.max(0, activeLoads - 1);
+          if (entry.retries < 3) {
+            entry.retries++;
+            entry.state = 'idle';
+            setTimeout(pumpPreloadQueue, 900 * entry.retries);
+          } else {
+            entry.state = 'failed';
+            pumpPreloadQueue();
+          }
+        });
 
         wrap.appendChild(img);
 
@@ -280,17 +372,22 @@
           wrap.appendChild(gloss);
         }
 
+        var dim = document.createElement('span');
+        dim.className = 'print-dim';
+        dim.setAttribute('aria-hidden', 'true');
+        wrap.appendChild(dim);
+
         shell.appendChild(wrap);
         el.appendChild(shell);
         deckStage.appendChild(el);
         itemEls.push(el);
-        imgRefs.push({ img: img, markLoaded: markLoaded, hydrated: false });
+        imgEntries.push(entry);
       })(i);
     }
   }
 
   // ============================================================
-  // 3. 非循环叠放布局 & 新年快乐收尾状态同步
+  // 3. 视窗化叠放布局（仅当前 4 张可见卡占用 GPU 图层）
   // ============================================================
   function getStackTransform(idx, stackPos) {
     var item = items[idx];
@@ -325,40 +422,39 @@
 
   function layoutStack(skipIndex) {
     for (var i = 0; i < items.length; i++) {
-      if (i === skipIndex) continue;
+      if (i === skipIndex || exitingSet[i]) continue;
 
       var el = itemEls[i];
-      el.classList.remove('is-dragging', 'is-top');
-
-      if (i < currentIndex) {
-        // 已经翻过的照片静静收起，不再循环回到牌底
-        el.style.zIndex = '1';
-        el.style.opacity = '0';
-        el.style.filter = 'none';
-        el.style.transform = 'translate3d(-140px, -180px, 0) rotate(' + (items[i].angle - 12) + 'deg) scale(0.9)';
-        continue;
-      }
+      el.classList.remove('is-dragging', 'is-top', 'is-under-1', 'is-under-2', 'is-under-3');
 
       var stackPos = i - currentIndex;
-      if (stackPos < STACK_SLOTS.length) {
+      if (stackPos >= 0 && stackPos < STACK_SLOTS.length) {
         var slot = STACK_SLOTS[stackPos];
+        el.classList.add('is-mounted');
         if (stackPos === 0) el.classList.add('is-top');
+        else el.classList.add('is-under-' + stackPos);
+
         el.style.zIndex = String(slot.z);
         el.style.opacity = String(slot.opacity);
-        el.style.filter = slot.brightness < 1 ? 'brightness(' + slot.brightness + ')' : 'none';
         el.style.transform = getStackTransform(i, stackPos);
-      } else {
-        el.style.zIndex = '2';
+      } else if (stackPos === STACK_SLOTS.length) {
+        // 预热底部的下一张缓冲卡（透明就位，滑入时动画零跳变）
+        el.classList.add('is-mounted');
+        el.style.zIndex = '5';
         el.style.opacity = '0';
-        el.style.filter = 'brightness(0.75)';
-        el.style.transform = 'translate3d(0px, 34px, 0) rotate(' + items[i].angle + 'deg) scale(0.82)';
+        el.style.transform = 'translate3d(0px, 32px, 0) rotate(' + items[i].angle + 'deg) scale(0.81)';
+      } else {
+        // 其余 30+ 张移出 GPU 合成树，极大降低手机显存占用
+        el.classList.remove('is-mounted');
+        el.style.zIndex = '1';
+        el.style.opacity = '0';
       }
     }
 
     resetParallax();
-    hydrateAround(currentIndex);
     applySeasonBackdrop(currentIndex);
     syncFinaleState();
+    pumpPreloadQueue();
   }
 
   function flingNext(vx, vy) {
@@ -367,14 +463,15 @@
     var oldIdx = currentIndex;
     var outgoingEl = itemEls[oldIdx];
     clearTimeout(exitingTimers[oldIdx]);
+    exitingSet[oldIdx] = true;
 
     var flyX = typeof vx === 'number' ? vx : -Math.min(window.innerWidth * 0.72, 420);
-    var flyY = typeof vy === 'number' ? vy : -Math.min(window.innerHeight * 0.38, 260);
-    var flyRot = items[oldIdx].angle + (flyX >= 0 ? 15 : -15);
+    var flyY = typeof vy === 'number' ? vy : -Math.min(window.innerHeight * 0.36, 240);
+    var flyRot = items[oldIdx].angle + (flyX >= 0 ? 14 : -14);
 
-    outgoingEl.classList.remove('is-dragging', 'is-top');
+    outgoingEl.classList.remove('is-dragging', 'is-top', 'is-under-1', 'is-under-2', 'is-under-3');
+    outgoingEl.classList.add('is-mounted');
     outgoingEl.style.zIndex = '42';
-    outgoingEl.style.filter = 'none';
     outgoingEl.style.transform = 'translate3d(' + flyX.toFixed(0) + 'px, ' + flyY.toFixed(0) + 'px, 0) rotate(' + flyRot.toFixed(1) + 'deg) scale(0.92)';
     outgoingEl.style.opacity = '0';
 
@@ -382,10 +479,12 @@
     layoutStack(oldIdx);
 
     exitingTimers[oldIdx] = setTimeout(function () {
+      delete exitingSet[oldIdx];
       if (oldIdx < currentIndex) {
+        outgoingEl.classList.remove('is-mounted');
         outgoingEl.style.zIndex = '1';
       }
-    }, 520);
+    }, 480);
   }
 
   function pullPrev() {
@@ -394,12 +493,12 @@
     var prevIdx = currentIndex - 1;
     var incomingEl = itemEls[prevIdx];
     clearTimeout(exitingTimers[prevIdx]);
+    delete exitingSet[prevIdx];
 
-    incomingEl.classList.add('no-transition');
+    incomingEl.classList.add('no-transition', 'is-mounted');
     incomingEl.style.zIndex = '42';
     incomingEl.style.opacity = '0';
-    incomingEl.style.filter = 'none';
-    incomingEl.style.transform = 'translate3d(-120px, -160px, 0) rotate(' + (items[prevIdx].angle - 13) + 'deg) scale(0.95)';
+    incomingEl.style.transform = 'translate3d(-110px, -140px, 0) rotate(' + (items[prevIdx].angle - 12) + 'deg) scale(0.95)';
     incomingEl.offsetWidth;
     incomingEl.classList.remove('no-transition');
 
@@ -411,6 +510,7 @@
     Object.keys(exitingTimers).forEach(function (k) {
       clearTimeout(exitingTimers[k]);
     });
+    exitingSet = {};
     currentIndex = 0;
     layoutStack(-1);
   }
@@ -452,7 +552,6 @@
     curDx = x - startX;
     curDy = y - startY;
 
-    // 收尾页不拖拽相片，仅等待释放判断（向右/向下滑回第 28 张，轻触放烟花）
     if (currentIndex >= FINALE_INDEX) return;
 
     var dist = Math.sqrt(curDx * curDx + curDy * curDy);
@@ -461,7 +560,6 @@
     var topItem = items[currentIndex];
     var topEl = itemEls[currentIndex];
 
-    // 第一张向右/向下拉动时增加柔和边界阻尼（提示已是第一张）
     var isStartBack = currentIndex === 0 && (
       (curDx > 0 && Math.abs(curDx) > Math.abs(curDy) * 1.15) ||
       (curDy > 0 && Math.abs(curDy) > Math.abs(curDx) * 1.25)
@@ -479,13 +577,12 @@
     topEl.style.transform = 'translate3d(' + tx.toFixed(1) + 'px, ' + ty.toFixed(1) + 'px, 0) rotate(' + dragRot.toFixed(2) + 'deg) scale(' + liftScale.toFixed(4) + ')';
 
     if (sceneParallax) {
-      var px = Math.max(-16, Math.min(16, -effDx * 0.045));
-      var py = Math.max(-16, Math.min(16, -effDy * 0.045));
+      var px = Math.max(-14, Math.min(14, -effDx * 0.038));
+      var py = Math.max(-14, Math.min(14, -effDy * 0.038));
       sceneParallax.classList.add('is-dragging');
       sceneParallax.style.transform = 'translate3d(' + px.toFixed(1) + 'px, ' + py.toFixed(1) + 'px, 0)';
     }
 
-    // 若还有下一张实体照片，随拖拽轻轻上浮预备
     if (!isStartBack && currentIndex + 1 < items.length) {
       var nextIdx = currentIndex + 1;
       var nextItem = items[nextIdx];
@@ -498,7 +595,6 @@
       var nr = nextItem.angle + s1.extraRot * (1 - p);
       nextEl.classList.add('is-dragging');
       nextEl.style.transform = 'translate3d(' + nx.toFixed(1) + 'px, ' + ny.toFixed(1) + 'px, 0) rotate(' + nr.toFixed(2) + 'deg) scale(' + ns.toFixed(4) + ')';
-      nextEl.style.filter = 'brightness(' + (s1.brightness + (1 - s1.brightness) * p).toFixed(3) + ')';
     }
   }
 
@@ -519,7 +615,6 @@
 
     tryAutoStartBgm();
 
-    // 收尾页交互：轻触夜空绽放香槟金烟花；向右/向下滑动可抽回最后一张照片
     if (currentIndex >= FINALE_INDEX) {
       if (dist < 14 && elapsed < 450) {
         var fRect = tabletop.getBoundingClientRect();
@@ -535,7 +630,6 @@
       return;
     }
 
-    // 轻触切页（左 30% 上一张，右 70% 下一张）
     if (dist < 12 && elapsed < 420) {
       var rect = tabletop.getBoundingClientRect();
       var relX = (x - rect.left) / rect.width;
@@ -606,7 +700,7 @@
     if (now < wheelLockUntil) return;
     var primary = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
     if (Math.abs(primary) < 24) return;
-    wheelLockUntil = now + 620;
+    wheelLockUntil = now + 560;
     tryAutoStartBgm();
     if (primary > 0) flingNext();
     else pullPrev();
@@ -643,10 +737,8 @@
     });
   }
 
-  // 启动并初始化首张季节实景背景
+  // 启动：挂载 5 套四季背景 + 构建视窗化相片堆 + 开启智能预加载队列
+  buildSeasonLayers();
   buildDeck();
-  var firstSeason = items[0].season || seasons[0];
-  sceneA.setAttribute('data-src', firstSeason.bg);
-  sceneA.src = firstSeason.bg;
   layoutStack(-1);
 })();

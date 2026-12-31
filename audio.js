@@ -269,7 +269,8 @@
       this.audioEl = new Audio();
       this.audioEl.src = this.config.src;
       this.audioEl.loop = true;
-      this.audioEl.preload = 'auto';
+      // 仅预读音频元数据，避免首屏 1.4MB 音频抢占前几张照片和四季背景的网络带宽
+      this.audioEl.preload = 'metadata';
       this.audioEl.setAttribute('playsinline', '');
       this.audioEl.setAttribute('webkit-playsinline', '');
       this.audioEl.addEventListener('error', () => {

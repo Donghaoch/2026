@@ -1,13 +1,13 @@
 /* ============================================================
-   四季浪漫实景背景 + 实体叠放相片画廊
-   - 春夏秋冬及跨年夜电影感柔焦实景随照片时间线自动交融
-   - 6 种手工实体冲印/拼贴风格 + 自然倾斜叠放
-   - 零文字、零进度条、严格保留每张照片原始比例
+   四季浪漫实景背景 + 实体叠放相片画廊（移动端 60fps 极速渲染版）
+   - 仅当前可见的 4 张相片挂载 GPU 图层，杜绝手机显存溢出导致后续空白
+   - 5 套四季/跨年背景独立常驻图层，0 延迟丝滑切换
+   - 零实时 blur / 零全屏 SVG 滤镜过绘，确保微信内置浏览器丝滑 60fps
    ============================================================ */
 
 :root {
-  --chrome-icon: rgba(255, 255, 255, 0.9);
-  --arrow-bg: rgba(16, 16, 20, 0.22);
+  --chrome-icon: rgba(255, 255, 255, 0.92);
+  --arrow-bg: rgba(16, 16, 20, 0.24);
   --arrow-border: rgba(255, 255, 255, 0.22);
 
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
@@ -17,8 +17,8 @@
 }
 
 html[data-tone="light"] {
-  --chrome-icon: rgba(44, 34, 28, 0.84);
-  --arrow-bg: rgba(255, 252, 246, 0.32);
+  --chrome-icon: rgba(44, 34, 28, 0.86);
+  --arrow-bg: rgba(255, 252, 246, 0.36);
   --arrow-border: rgba(44, 34, 28, 0.16);
 }
 
@@ -62,7 +62,7 @@ button {
 }
 
 /* ============================================================
-   四季浪漫电影感实景背景层（双层无缝交叉溶解 + 拖拽微视差）
+   四季浪漫实景背景（5 层独立常驻，仅切 opacity，零重绘、零串季）
    ============================================================ */
 .scene-backdrop {
   position: absolute;
@@ -74,11 +74,10 @@ button {
 
 .scene-parallax {
   position: absolute;
-  inset: -6%;
-  width: 112%;
-  height: 112%;
-  will-change: transform;
-  transition: transform 0.65s var(--ease-spring);
+  inset: -4%;
+  width: 108%;
+  height: 108%;
+  transition: transform 0.55s var(--ease-spring);
 }
 
 .scene-parallax.is-dragging {
@@ -91,50 +90,29 @@ button {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  /* 仅做轻盈的电影镜头浅景深柔化，清晰保留樱花/海浪/银杏/雪夜/烟火意境 */
-  filter: blur(2.2px) saturate(1.03) brightness(0.92);
-  -webkit-filter: blur(2.2px) saturate(1.03) brightness(0.92);
   opacity: 0;
-  transform: scale(1.04);
-  transition: opacity 1.15s ease;
-  will-change: opacity, transform;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 0.65s ease;
 }
 
 .scene-layer.is-visible {
   opacity: 1;
-  animation: sceneBreath 22s ease-in-out infinite alternate;
 }
 
-@keyframes sceneBreath {
-  0%   { transform: scale(1.02) translate3d(0, 0, 0); }
-  100% { transform: scale(1.075) translate3d(-1%, -0.8%, 0); }
-}
-
-/* 轻微电影暗角与顶部柔和承托，让前景实体相片更立体、右上角黑胶永远清晰 */
+/* 轻微电影暗角与顶部柔和承托，让前景实体相片更立体、黑胶永远清晰 */
 .scene-scrim {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(180deg, rgba(12, 12, 16, 0.2) 0%, rgba(12, 12, 16, 0.03) 20%, rgba(12, 12, 16, 0.05) 78%, rgba(12, 12, 16, 0.28) 100%),
-    radial-gradient(circle at 50% 48%, transparent 34%, rgba(10, 12, 18, 0.34) 100%);
-  transition: opacity 0.8s ease;
+    linear-gradient(180deg, rgba(12, 12, 16, 0.22) 0%, rgba(12, 12, 16, 0.04) 22%, rgba(12, 12, 16, 0.06) 76%, rgba(12, 12, 16, 0.3) 100%),
+    radial-gradient(circle at 50% 48%, transparent 34%, rgba(10, 12, 18, 0.36) 100%);
+  transition: opacity 0.6s ease;
 }
 
 html[data-tone="light"] .scene-scrim {
   background:
-    linear-gradient(180deg, rgba(255, 250, 245, 0.16) 0%, rgba(255, 250, 245, 0.04) 24%, rgba(40, 28, 24, 0.04) 76%, rgba(36, 26, 22, 0.18) 100%),
-    radial-gradient(circle at 50% 48%, transparent 38%, rgba(46, 32, 26, 0.18) 100%);
-}
-
-/* 极细腻的 35mm 电影胶片颗粒，将前景相片与实景背景统一在同一套光学质感里 */
-.scene-grain {
-  position: absolute;
-  inset: -30%;
-  width: 160%;
-  height: 160%;
-  opacity: 0.048;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.86' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E");
-  mix-blend-mode: soft-light;
+    linear-gradient(180deg, rgba(255, 250, 245, 0.16) 0%, rgba(255, 250, 245, 0.04) 24%, rgba(40, 28, 24, 0.05) 76%, rgba(36, 26, 22, 0.2) 100%),
+    radial-gradient(circle at 50% 48%, transparent 38%, rgba(46, 32, 26, 0.2) 100%);
 }
 
 /* ============================================================
@@ -169,7 +147,7 @@ html[data-tone="light"] .scene-scrim {
   border-radius: 50%;
   background: radial-gradient(circle at 50% 50%, #232326 0%, #0d0d0f 65%, #1a1a1d 100%);
   box-shadow:
-    0 5px 16px rgba(0, 0, 0, 0.36),
+    0 4px 12px rgba(0, 0, 0, 0.36),
     0 0 0 0.75px rgba(255, 255, 255, 0.28);
   display: grid;
   place-items: center;
@@ -233,10 +211,10 @@ html[data-tone="light"] .scene-scrim {
   width: 19px;
   height: 23px;
   color: var(--chrome-icon);
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.36));
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.36));
   transform-origin: 75% 15%;
   transform: rotate(-24deg);
-  transition: transform 0.5s var(--ease-spring), color 0.55s ease;
+  transition: transform 0.5s var(--ease-spring), color 0.5s ease;
   pointer-events: none;
 }
 
@@ -250,7 +228,7 @@ html[data-tone="light"] .scene-scrim {
 }
 
 /* ============================================================
-   实体叠放相片堆舞台
+   实体叠放相片堆舞台（仅激活视窗内的 4–5 张挂载图层，彻底杜绝手机卡顿）
    ============================================================ */
 .deck-stage {
   position: relative;
@@ -265,21 +243,24 @@ html[data-tone="light"] .scene-scrim {
 
 .deck-item {
   position: absolute;
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: center;
-  will-change: transform, opacity, filter;
   transition:
-    transform 0.62s var(--ease-spring),
-    opacity 0.48s ease,
-    filter 0.52s ease;
+    transform 0.52s var(--ease-spring),
+    opacity 0.42s ease;
   pointer-events: none;
   opacity: 0;
+}
+
+.deck-item.is-mounted {
+  display: flex;
 }
 
 .deck-item.is-top {
   pointer-events: auto;
   cursor: grab;
+  will-change: transform, opacity;
 }
 
 .deck-item.is-top:active {
@@ -291,6 +272,20 @@ html[data-tone="light"] .scene-scrim {
   transition: none !important;
 }
 
+/* 底层叠放相片使用纯透明度暗罩代替耗性能的 filter: brightness */
+.print-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 10, 14, 0.16);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.42s ease;
+}
+
+.deck-item.is-under-1 .print-dim { opacity: 0.45; }
+.deck-item.is-under-2 .print-dim { opacity: 0.78; }
+.deck-item.is-under-3 .print-dim { opacity: 1; }
+
 /* ============================================================
    实体照片尺寸与原比例零裁剪约束
    ============================================================ */
@@ -299,12 +294,14 @@ html[data-tone="light"] .scene-scrim {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  opacity: 0;
-  transition: opacity 0.4s ease, box-shadow 0.45s ease;
+  transition: box-shadow 0.35s ease;
 }
 
-.print-shell.is-loaded {
-  opacity: 1;
+/* 图片尚未解码完成时的轻盈呼吸占位态，绝不空白消失 */
+.print-shell:not(.is-loaded) .print-photo-wrap {
+  min-width: 240px;
+  min-height: 300px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03));
 }
 
 .print-photo-wrap {
@@ -323,6 +320,12 @@ html[data-tone="light"] .scene-scrim {
   max-height: min(81dvh, 760px);
   object-fit: contain;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.print-shell.is-loaded .print-img {
+  opacity: 1;
 }
 
 /* 9:16 修长竖图 */
@@ -394,25 +397,23 @@ html[data-tone="light"] .scene-scrim {
   }
 }
 
-/* 拖拽拎起时投影自然拉远 */
 .deck-item.is-dragging .print-shell {
   box-shadow:
-    0 38px 80px rgba(0, 0, 0, 0.44),
-    0 14px 28px rgba(0, 0, 0, 0.26) !important;
+    0 32px 64px rgba(0, 0, 0, 0.44),
+    0 12px 24px rgba(0, 0, 0, 0.24) !important;
 }
 
 /* ============================================================
-   风格 1：暖白拍立得冲印 + 手撕和纸胶带 (polaroid-tape)
+   7 种冲印/无边实体风格（已移除耗 GPU 的 backdrop-filter）
    ============================================================ */
 .style-polaroid-tape .print-shell {
   padding: 10px 10px 34px;
   background: linear-gradient(175deg, #fcfaf5 0%, #f2ece1 100%);
   border-radius: 3px;
   box-shadow:
-    0 24px 54px rgba(18, 12, 14, 0.32),
-    0 6px 16px rgba(18, 12, 14, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    inset 0 -1px 0 rgba(160, 142, 118, 0.24);
+    0 20px 46px rgba(18, 12, 14, 0.3),
+    0 5px 14px rgba(18, 12, 14, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 .style-polaroid-tape .print-photo-wrap {
@@ -433,11 +434,9 @@ html[data-tone="light"] .scene-scrim {
       transparent 2px,
       transparent 6px
     ),
-    rgba(232, 218, 194, 0.72);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+    rgba(232, 218, 194, 0.76);
   box-shadow:
-    0 2px 7px rgba(20, 14, 10, 0.18),
+    0 2px 6px rgba(20, 14, 10, 0.18),
     inset 0 0.5px 0 rgba(255, 255, 255, 0.58);
   clip-path: polygon(
     2% 0%, 98% 2%, 100% 18%, 97% 35%, 100% 54%, 98% 76%, 100% 98%,
@@ -451,17 +450,13 @@ html[data-tone="light"] .scene-scrim {
   transform: rotate(-16deg);
 }
 
-/* ============================================================
-   风格 2：35mm 复古黑边齿孔电影胶片 (filmstrip)
-   横图自动上下齿孔，竖图自动左右齿孔
-   ============================================================ */
 .style-filmstrip .print-shell {
   padding: 10px 23px;
   background: linear-gradient(90deg, #1b1918 0%, #111010 50%, #1b1918 100%);
   border-radius: 3px;
   box-shadow:
-    0 26px 56px rgba(10, 8, 12, 0.44),
-    0 6px 16px rgba(10, 8, 12, 0.24),
+    0 22px 48px rgba(10, 8, 12, 0.42),
+    0 5px 14px rgba(10, 8, 12, 0.24),
     inset 0 0 0 0.5px rgba(255, 240, 215, 0.16);
 }
 
@@ -513,16 +508,13 @@ html[data-tone="light"] .scene-scrim {
 .style-filmstrip .print-shell.is-landscape .film-sprockets-a { top: 7px; }
 .style-filmstrip .print-shell.is-landscape .film-sprockets-b { bottom: 7px; }
 
-/* ============================================================
-   风格 3：暗房光泽印样 + 错落暗底叠纸 (darkroom-proof)
-   ============================================================ */
 .style-darkroom-proof .print-shell {
   padding: 5px;
   background: #0d0e10;
   border-radius: 2px;
   box-shadow:
-    0 28px 60px rgba(0, 0, 0, 0.54),
-    0 8px 18px rgba(0, 0, 0, 0.34),
+    0 24px 52px rgba(0, 0, 0, 0.52),
+    0 6px 16px rgba(0, 0, 0, 0.32),
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
 }
 
@@ -534,7 +526,7 @@ html[data-tone="light"] .scene-scrim {
   background: #23272c;
   border-radius: 2px;
   transform: translate(10px, 9px) rotate(2.6deg);
-  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.36);
   border: 0.5px solid rgba(255, 255, 255, 0.1);
 }
 
@@ -544,23 +536,20 @@ html[data-tone="light"] .scene-scrim {
   pointer-events: none;
   background: linear-gradient(
     132deg,
-    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.09) 0%,
     rgba(255, 255, 255, 0.02) 28%,
     transparent 46%,
-    rgba(0, 0, 0, 0.14) 100%
+    rgba(0, 0, 0, 0.12) 100%
   );
 }
 
-/* ============================================================
-   风格 4：手工棉纸拼贴 + 牛皮纸底衬 + 金属回形针 (deckled-clip)
-   ============================================================ */
 .style-deckled-clip .print-shell {
   padding: 14px 14px 18px;
   background: linear-gradient(160deg, #faf6ee 0%, #f0e8da 100%);
   border-radius: 2px;
   box-shadow:
-    0 24px 52px rgba(24, 16, 8, 0.36),
-    0 6px 14px rgba(24, 16, 8, 0.2),
+    0 20px 46px rgba(24, 16, 8, 0.34),
+    0 5px 14px rgba(24, 16, 8, 0.2),
     inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
@@ -573,7 +562,7 @@ html[data-tone="light"] .scene-scrim {
   z-index: -1;
   background: linear-gradient(145deg, #c9b08e 0%, #b59770 100%);
   transform: rotate(3.8deg);
-  box-shadow: 0 12px 26px rgba(28, 18, 8, 0.28);
+  box-shadow: 0 10px 22px rgba(28, 18, 8, 0.26);
   clip-path: polygon(
     1% 2%, 98% 0%, 100% 97%, 95% 99%, 74% 98%, 50% 100%, 24% 98%, 0% 99%
   );
@@ -588,21 +577,18 @@ html[data-tone="light"] .scene-scrim {
   height: 44px;
   z-index: 8;
   color: #8f724a;
-  filter: drop-shadow(0 2px 4px rgba(22, 14, 6, 0.35));
+  filter: drop-shadow(0 2px 3px rgba(22, 14, 6, 0.32));
   transform: rotate(9deg);
   pointer-events: none;
 }
 
-/* ============================================================
-   风格 5：博物馆双层卡纸画框 (gallery-mat)
-   ============================================================ */
 .style-gallery-mat .print-shell {
   padding: 14px 14px 16px;
   background: linear-gradient(180deg, #f5f2eb 0%, #eae5dc 100%);
   border-radius: 2px;
   box-shadow:
-    0 26px 58px rgba(4, 8, 18, 0.44),
-    0 8px 18px rgba(4, 8, 18, 0.24),
+    0 22px 50px rgba(4, 8, 18, 0.42),
+    0 6px 16px rgba(4, 8, 18, 0.22),
     inset 0 0 0 1px rgba(255, 255, 255, 0.72),
     inset 0 0 0 5px rgba(226, 220, 208, 0.45);
 }
@@ -613,16 +599,13 @@ html[data-tone="light"] .scene-scrim {
     0 0 0 1px rgba(90, 82, 70, 0.18);
 }
 
-/* ============================================================
-   风格 6：无边框光泽相片 + 暗金胶带贴角 (glossy-tape)
-   ============================================================ */
 .style-glossy-tape .print-shell {
   padding: 0;
   border-radius: 4px;
   background: #101114;
   box-shadow:
-    0 28px 64px rgba(0, 0, 0, 0.6),
-    0 8px 20px rgba(0, 0, 0, 0.36),
+    0 24px 54px rgba(0, 0, 0, 0.56),
+    0 6px 18px rgba(0, 0, 0, 0.34),
     0 0 0 0.5px rgba(255, 240, 214, 0.22);
 }
 
@@ -636,21 +619,17 @@ html[data-tone="light"] .scene-scrim {
   width: 76px;
   height: 22px;
   transform: rotate(18deg);
-  background: rgba(218, 188, 138, 0.48);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.36);
+  background: rgba(218, 188, 138, 0.52);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.34);
 }
 
-/* ============================================================
-   风格 7：纯净无边实体相片 (raw-print)
-   适合本身已带有设计感拼贴或边框的照片，避免双层套娃边框
-   ============================================================ */
 .style-raw-print .print-shell {
   padding: 0;
   border-radius: 5px;
   background: #141416;
   box-shadow:
-    0 24px 56px rgba(10, 10, 14, 0.42),
-    0 6px 16px rgba(10, 10, 14, 0.24),
+    0 22px 50px rgba(10, 10, 14, 0.4),
+    0 6px 14px rgba(10, 10, 14, 0.22),
     0 0 0 0.5px rgba(255, 255, 255, 0.2);
 }
 
@@ -678,11 +657,9 @@ html[data-tone="light"] .scene-scrim {
     place-items: center;
     color: var(--chrome-icon);
     background: var(--arrow-bg);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
     border: 0.5px solid var(--arrow-border);
     opacity: 0.42;
-    transition: opacity 0.3s ease, background 0.3s ease, transform 0.25s var(--ease-spring), color 0.5s ease;
+    transition: opacity 0.28s ease, background 0.28s ease, transform 0.25s var(--ease-spring), color 0.45s ease;
   }
 
   .nav-arrow:hover {
@@ -693,7 +670,7 @@ html[data-tone="light"] .scene-scrim {
     transform: translateY(-50%) scale(0.92);
   }
 
-.nav-arrow.is-disabled {
+  .nav-arrow.is-disabled {
     opacity: 0;
     pointer-events: none;
   }
@@ -718,7 +695,7 @@ html[data-tone="light"] .scene-scrim {
   z-index: 6;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 1.1s ease;
+  transition: opacity 1s ease;
 }
 
 .finale-canvas.is-visible {
@@ -737,13 +714,13 @@ html[data-tone="light"] .scene-scrim {
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 1.05s ease, visibility 0s linear 1.05s;
+  transition: opacity 0.95s ease, visibility 0s linear 0.95s;
 }
 
 .finale-stage.is-visible {
   opacity: 1;
   visibility: visible;
-  transition: opacity 1.15s ease 0.15s, visibility 0s linear 0s;
+  transition: opacity 1.1s ease 0.12s, visibility 0s linear 0s;
 }
 
 .finale-card {
@@ -759,12 +736,12 @@ html[data-tone="light"] .scene-scrim {
   font-size: clamp(18px, 4.6vw, 22px);
   font-weight: 300;
   letter-spacing: 0.52em;
-  padding-left: 0.52em; /* 视觉居中补偿字距 */
+  padding-left: 0.52em;
   color: rgba(246, 232, 206, 0.78);
   text-shadow: 0 2px 18px rgba(10, 12, 22, 0.65);
   opacity: 0;
   transform: translateY(14px);
-  transition: opacity 1.3s var(--ease-spring) 0.25s, transform 1.3s var(--ease-spring) 0.25s;
+  transition: opacity 1.2s var(--ease-spring) 0.2s, transform 1.2s var(--ease-spring) 0.2s;
 }
 
 .finale-hairline {
@@ -774,7 +751,7 @@ html[data-tone="light"] .scene-scrim {
   background: linear-gradient(90deg, transparent, rgba(243, 219, 174, 0.72), transparent);
   opacity: 0;
   transform: scaleX(0.2);
-  transition: opacity 1.1s ease 0.5s, transform 1.2s var(--ease-spring) 0.5s;
+  transition: opacity 1s ease 0.45s, transform 1.1s var(--ease-spring) 0.45s;
 }
 
 .finale-greeting {
@@ -782,14 +759,14 @@ html[data-tone="light"] .scene-scrim {
   font-size: clamp(32px, 8.8vw, 46px);
   font-weight: 400;
   letter-spacing: 0.38em;
-  padding-left: 0.38em; /* 视觉居中补偿字距 */
+  padding-left: 0.38em;
   color: #fbf5e9;
   text-shadow:
     0 2px 28px rgba(244, 212, 152, 0.28),
     0 4px 20px rgba(8, 10, 18, 0.72);
   opacity: 0;
   transform: translateY(16px);
-  transition: opacity 1.45s var(--ease-spring) 0.65s, transform 1.45s var(--ease-spring) 0.65s;
+  transition: opacity 1.35s var(--ease-spring) 0.6s, transform 1.35s var(--ease-spring) 0.6s;
 }
 
 .finale-stage.is-visible .finale-year,
@@ -803,7 +780,6 @@ html[data-tone="light"] .scene-scrim {
   transform: scaleX(1);
 }
 
-/* 底部极克制重播圆标（延迟 1.8s 轻柔浮现，绝不破坏夜空仪式感） */
 .finale-replay {
   position: absolute;
   bottom: calc(58px + var(--safe-bottom));
@@ -812,38 +788,29 @@ html[data-tone="light"] .scene-scrim {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: rgba(250, 240, 222, 0.86);
+  color: rgba(250, 240, 222, 0.88);
   background: rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 0.5px solid rgba(248, 232, 202, 0.28);
+  border: 0.5px solid rgba(248, 232, 202, 0.3);
   pointer-events: none;
   opacity: 0;
   transform: translateY(8px);
   transition:
-    opacity 1.1s ease 1.7s,
-    transform 1.1s var(--ease-spring) 1.7s,
-    background 0.25s ease,
-    color 0.25s ease;
+    opacity 1s ease 1.5s,
+    transform 1s var(--ease-spring) 1.5s,
+    background 0.25s ease;
 }
 
 .finale-stage.is-visible .finale-replay {
   pointer-events: auto;
-  opacity: 0.68;
+  opacity: 0.76;
   transform: translateY(0);
 }
 
 .finale-stage.is-visible .finale-replay:hover {
   opacity: 1;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .finale-stage.is-visible .finale-replay:active {
   transform: scale(0.92);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .scene-layer.is-visible {
-    animation: none;
-  }
 }
